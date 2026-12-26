@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this AuthZEN PDP, please cite it as below."
+type: software
+title: "AuthZEN 1.0 PDP for Predict-then-Compile"
+version: 0.1.0
+date-released: 2026-12-26
+license: Apache-2.0
+repository-code: "https://github.com/sudheervallandas/authzen-predict-then-compile"
+authors:
+  - family-names: Vallandas
+    given-names: Sudheer Kumar
+    orcid: "https://orcid.org/0009-0007-6496-8618"
+    affiliation: "Independent Researcher"
+keywords:
+  - OpenID AuthZEN
+  - authorization
+  - policy decision point
+  - AI agent guardrails
+  - policy-as-code
+  - tool calls
+abstract: >
+  A small Policy Decision Point (PDP) that speaks the OpenID AuthZEN Authorization
+  API 1.0 and answers its single and batch evaluation endpoints. In agent tool-call
+  mode it checks an AI agent's proposed tool call against a Predict-then-Compile
+  policy and returns the intervention, the policy id, the rules that fired and the
+  risk record in the response context. In Todo interop mode it implements the
+  AuthZEN Todo interop scenario and passes the official interop test vectors for
+  drafts 00, 01 and 02.
+references:
+  - type: software
+    title: "Predict-then-Compile"
+    version: 2.4.0
+    authors:
+      - family-names: Vallandas
+        given-names: Sudheer Kumar
+        orcid: "https://orcid.org/0009-0007-6496-8618"
+    repository-code: "https://github.com/sudheervallandas/predict-then-compile"
