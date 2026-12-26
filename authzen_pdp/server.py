@@ -280,8 +280,27 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         sys.stderr.write("%s - %s\n" % (self.log_date_time_string(), fmt % args))
 
+    def _close_if_unread_body(self) -> None:
+        # GET, HEAD and OPTIONS never read a request body. If the client sent
+        # one anyway, the unread bytes would stay in the socket and be parsed
+        # as the start of the next request on a keep-alive connection. Close
+        # the connection instead, so those bytes are discarded with it.
+        if "Transfer-Encoding" in self.headers:
+            self.close_connection = True
+            return
+        lengths = self.headers.get_all("Content-Length") or []
+        if not lengths:
+            return
+        try:
+            length = int(lengths[0].strip())
+        except ValueError:
+            length = -1
+        if length != 0 or len(lengths) > 1:
+            self.close_connection = True
+
     # --- routes --------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802
+        self._close_if_unread_body()
         if self._rate_limited():
             return
         path = self._path()
@@ -327,6 +346,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:  # noqa: N802
         # Browser CORS preflight. Answered only when CORS origins are configured.
+        self._close_if_unread_body()
         if self._rate_limited():
             return
         if not self.config.cors_origins:
@@ -341,6 +361,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID")
         self.send_header("Access-Control-Max-Age", "600")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
 
     def do_POST(self) -> None:  # noqa: N802
