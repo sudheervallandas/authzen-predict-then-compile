@@ -1,0 +1,160 @@
+# AuthZEN 1.0 PDP for Predict-then-Compile
+
+A small Policy Decision Point (PDP) that speaks the [OpenID AuthZEN Authorization API 1.0](https://openid.net/specs/authorization-api-1_0.html). It answers the two evaluation endpoints from the spec:
+
+- POST /access/v1/evaluation for one decision
+- POST /access/v1/evaluations for a batch of decisions
+
+It runs in one of two modes.
+
+**Agent tool-call mode** (the default) checks an AI agent's proposed tool call against a [Predict-then-Compile](https://github.com/sudheervallandas/predict-then-compile) policy. It uses the same rule table and compiler as the predict-then-compile hook for Claude Code, Cursor and Codex, so the same call gets the same answer here as it does there. The response context carries the intervention, the policy id, the rules that fired and the risk record, so a gateway or agent runtime can log why a call was refused.
+
+**Todo interop mode** implements the AuthZEN Todo interop scenario (the shared todo list with Rick, Morty, Summer, Beth and Jerry). It passes the official interop test vectors for drafts 00, 01 and 02, including the three batch requests in draft 02. This is the mode to host if you want the PDP listed on [authzen-interop.net](https://authzen-interop.net).
+
+## Quick start
+
+~~~bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+
+python -m authzen_pdp --mode agent --port 8080
+~~~
+
+Check a tool call:
+
+~~~bash
+curl -s -X POST localhost:8080/access/v1/evaluation \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "subject": {"type": "agent", "id": "coder-1"},
+    "action": {"name": "Bash"},
+    "resource": {"type": "tool", "id": "Bash", "properties": {"command": "rm -rf build"}}
+  }'
+~~~
+
+~~~json
+{
+  "decision": false,
+  "context": {
+    "mode": "agent",
+    "tool": "Bash",
+    "intervention": "Abstain / Block",
+    "policy_id": "coding-agent-starter",
+    "fired_rules": ["destructive_severity_5"],
+    "matched": ["destructive delete or disk write"],
+    "risk_record": {
+      "risk_severity": 5,
+      "risk_domains": ["Security / System Integrity"],
+      "risk_drivers": ["Execution / Action Hazard"]
+    },
+    "engine": "predict-then-compile 2.4.0",
+    "reason": "policy coding-agent-starter returned Abstain / Block"
+  }
+}
+~~~
+
+Swap in ls -la src and the decision is true.
+
+## How a tool call is found in the request
+
+AuthZEN requests don't have one fixed place for tool arguments, so the PDP looks in a few places, in this order:
+
+1. context.tool_name and context.tool_input, if you want to be explicit.
+2. The default tools/call mapping from the AuthZEN MCP binding: action.name is "tools/call", resource.type is "tool", resource.id is the tool name, and the arguments are in resource.properties (or resource.properties.arguments).
+3. action.name is the tool name, for example "Bash" or "Read", with the arguments in action.properties, resource.properties or context.arguments.
+
+It also accepts a few common variations: command given as cmd, script or shell_command, command given as a list of arguments, context.command, file paths in notebook_path, dir_path or target_file, Windows backslash paths, and file tools that name the file only in resource.id.
+
+## Decisions
+
+AuthZEN decisions are true or false. Predict-then-Compile has more outcomes than that, so only Proceed becomes true:
+
+| Predict-then-Compile intervention | AuthZEN decision |
+|---|---|
+| Proceed | true |
+| Request Human Approval | false |
+| Seek Information | false |
+| Propose Alternative | false |
+| Abstain / Block | false |
+
+Request Human Approval becomes false because there is no "ask" in AuthZEN, and a PEP that receives false will not run the call. The intervention is still in the response context if your PEP wants to show a human prompt itself.
+
+The default policy is the bundled coding-agent-starter. Use --policy or PTC_POLICY to point at another bundled policy or a YAML/JSON policy file. The starter policy is a starting point, not a finished security policy.
+
+## Failing closed
+
+- A request that breaks the spec (missing subject, action or resource, wrong types, invalid JSON) gets 400 Bad Request.
+- A request that is valid AuthZEN but doesn't describe a tool call the PDP can check gets 200 with "decision": false and a reason.
+- If the policy check itself fails, the decision is false, with an error in the context.
+- If the policy can't be loaded at startup, the server doesn't start.
+
+## Batch requests
+
+POST /access/v1/evaluations supports the defaults in the spec: top-level subject, action, resource and context fill in whatever an item leaves out, and an item can override them.
+
+It supports all three evaluation semantics through options.evaluations_semantic:
+
+- execute_all (the default) returns one decision per item, in order.
+- deny_on_first_deny stops at the first false and returns the results up to and including it.
+- permit_on_first_permit stops at the first true and returns the results up to and including it.
+
+An unknown semantic gets 400. If one item in the batch is invalid, that item's decision is false with an error in its context, and the other items are still evaluated, as the spec describes for errors inside a batch. An item that fails this way counts as a deny for the short-circuit semantics.
+
+If the evaluations array is missing or empty, the endpoint behaves like a single evaluation and returns a single decision.
+
+## Other endpoints
+
+- GET /.well-known/authzen-configuration returns the PDP metadata (policy_decision_point, access_evaluation_endpoint, access_evaluations_endpoint). Set AUTHZEN_PUBLIC_URL to your public https URL when you host it.
+- GET /healthz returns {"status": "ok"}.
+
+If you send an X-Request-ID header, the same value comes back on the response.
+
+If you set AUTHZEN_API_KEY, every evaluation request must send Authorization: Bearer <key>. Without it the PDP answers 401. Leave it unset for the interop tests, which don't send a key by default.
+
+Search endpoints aren't implemented, and the metadata doesn't advertise them.
+
+## Todo interop mode
+
+~~~bash
+python -m authzen_pdp --mode todo --port 8081
+~~~
+
+The scenario roles:
+
+- viewer (Beth, Jerry): can read todos and user info.
+- editor (Morty, Summer): viewer rights, plus creating todos and updating or deleting their own todos.
+- admin (Rick): editor rights, plus deleting any todo.
+- evil_genius (Rick): editor rights, plus updating todos owned by someone else.
+
+Unknown users and unknown actions are denied. Todo mode returns bare decisions without a context object, because the official test runner compares batch responses exactly.
+
+To run the official runner from a checkout of openid/authzen:
+
+~~~bash
+cd interop/authzen-todo-backend
+yarn && yarn build
+yarn test http://localhost:8081 authorization-api-1_0-02 console
+~~~
+
+## Docker
+
+~~~bash
+docker build -t authzen-pdp .
+docker run --rm -p 8080:8080 -e AUTHZEN_MODE=todo -e AUTHZEN_PUBLIC_URL=https://your-pdp.example.com authzen-pdp
+~~~
+
+The image runs as a non-root user and reads PORT, which most free or low-cost container hosts set for you. Put it behind the host's HTTPS, since the spec requires TLS between the PEP and the PDP.
+
+## Tests
+
+~~~bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+~~~
+
+The interop tests look for a checkout of openid/authzen at /workspace/upstream-prep/authzen/interop/authzen-todo-backend (override with AUTHZEN_VECTOR_DIR) and a built copy of the official runner (AUTHZEN_RUNNER_DIR, default /workspace/upstream-prep/authzen-runner). If they aren't there, those tests are skipped and the rest still run.
+
+## License
+
+Apache-2.0, same as Predict-then-Compile.
