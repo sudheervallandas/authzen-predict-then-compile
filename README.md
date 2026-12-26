@@ -173,6 +173,23 @@ In certification mode a batch evaluation that is still incomplete after the top-
 
 To run the conformance suite, start the PDP in certification mode behind HTTPS, then create the AuthZEN test plans at [certification.openid.net](https://www.certification.openid.net) with the PDP identifier set to the public URL. Use the discovery variant and `authzen_support=properties` to cover the property rules, and leave authentication as none unless you set AUTHZEN_API_KEY.
 
+## OpenID Foundation AuthZEN 1.0 conformance
+
+The six AuthZEN 1.0 PDP test plans were run on the OpenID Foundation conformance suite at [certification.openid.net](https://www.certification.openid.net) against the live deployment at https://authzen-predict-then-compile.onrender.com, with `AUTHZEN_MODE=certification`. The five API plans used the `properties` support variant, no authentication (`none`) and discovery metadata. The logs are published, so anyone can open them without signing in:
+
+| Plan | Passed | Warnings | Skipped | Failed | Log |
+|---|---|---|---|---|---|
+| Discovery | 1 | 0 | 0 | 0 | [uvUD0sUHxNxHU](https://www.certification.openid.net/plan-detail.html?plan=uvUD0sUHxNxHU&public=true) |
+| Evaluation | 39 | 1 | 0 | 0 | [sKgWhqNcpDZKU](https://www.certification.openid.net/plan-detail.html?plan=sKgWhqNcpDZKU&public=true) |
+| Batch evaluations | 39 | 1 | 0 | 0 | [bXRetblJcgtmh](https://www.certification.openid.net/plan-detail.html?plan=bXRetblJcgtmh&public=true) |
+| Subject search | 33 | 1 | 2 | 0 | [dvsznnQBtBhKk](https://www.certification.openid.net/plan-detail.html?plan=dvsznnQBtBhKk&public=true) |
+| Resource search | 33 | 1 | 2 | 0 | [ieTZ6fS6VWjza](https://www.certification.openid.net/plan-detail.html?plan=ieTZ6fS6VWjza&public=true) |
+| Action search | 31 | 1 | 2 | 0 | [72V8QZBz33E40](https://www.certification.openid.net/plan-detail.html?plan=72V8QZBz33E40&public=true) |
+
+None of the plans has a failure. The one warning on each API plan is `unauthenticated-request-accepted`: the spec only recommends that a PDP authenticate the PEP, and this deployment is a public demo with no API key set. The two skips on each search plan are the pagination checks (`changed-page-parameters` and `changed-page-entity`), which the suite skips when the PDP returns all results in one response, since pagination is optional.
+
+These are published conformance test logs. They are not an OpenID Certification, which is a separate paid submission.
+
 ## Docker
 
 ~~~bash
