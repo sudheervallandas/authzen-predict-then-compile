@@ -1,0 +1,32 @@
+# Render Blueprint for a public demo of the PDP.
+# In the Render Dashboard: New > Blueprint, pick this repository, apply.
+# Render builds the Dockerfile and serves it over HTTPS on a *.onrender.com URL.
+services:
+  - type: web
+    name: authzen-predict-then-compile
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      # Todo mode is the one the AuthZEN interop tests check.
+      - key: AUTHZEN_MODE
+        value: todo
+      # Public demo limits: 64 KiB bodies, 300 requests per IP per minute.
+      - key: AUTHZEN_MAX_BODY_BYTES
+        value: "65536"
+      - key: AUTHZEN_RATE_LIMIT
+        value: "300"
+      - key: AUTHZEN_RATE_WINDOW
+        value: "60"
+      # Render puts the service behind its own proxy.
+      - key: AUTHZEN_TRUST_PROXY
+        value: "1"
+      # Optional. The interop runner and Todo backend call the PDP from a
+      # server, so they don't need CORS. "*" lets browser tools call it too.
+      - key: AUTHZEN_CORS_ORIGINS
+        value: "*"
+      # Leave AUTHZEN_API_KEY unset for the interop tests.
+      # Set AUTHZEN_PUBLIC_URL to the https URL once Render assigns it, so the
+      # metadata document names that URL.
