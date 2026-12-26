@@ -2,10 +2,11 @@
 
     python -m authzen_pdp --mode agent --port 8080
     python -m authzen_pdp --mode todo --port 8081
+    python -m authzen_pdp --mode certification --port 8082
 
 Environment variables (command-line flags win):
 
-* AUTHZEN_MODE: "agent" (default) or "todo".
+* AUTHZEN_MODE: "agent" (default), "todo" or "certification".
 * PTC_POLICY: bundled policy name or policy file for agent mode
   (default coding-agent-starter).
 * AUTHZEN_API_KEY: if set, requests must send "Authorization: Bearer <key>".
@@ -47,19 +48,26 @@ from urllib.parse import urlsplit
 from . import protocol
 from .agent import AgentPolicy, ToolCallError
 from . import todo
+from . import certification
 
 MAX_BODY = 1_048_576
 MAX_TRACKED_CLIENTS = 10_000
 EVALUATION = "/access/v1/evaluation"
 EVALUATIONS = "/access/v1/evaluations"
 METADATA = "/.well-known/authzen-configuration"
+SEARCH = {
+    certification.SEARCH_SUBJECT: "subject",
+    certification.SEARCH_RESOURCE: "resource",
+    certification.SEARCH_ACTION: "action",
+}
+MODES = ("agent", "todo", "certification")
 
 
 class Config:
     def __init__(self, mode: str = "agent", policy: str = "coding-agent-starter",
                  api_key: str | None = None, public_url: str | None = None):
-        if mode not in ("agent", "todo"):
-            raise ValueError(f"mode must be 'agent' or 'todo', got {mode!r}")
+        if mode not in MODES:
+            raise ValueError(f"mode must be 'agent', 'todo' or 'certification', got {mode!r}")
         self.mode = mode
         self.api_key = api_key or None
         self.public_url = public_url.rstrip("/") if public_url else None
@@ -84,6 +92,11 @@ class Config:
         return self
 
     def decide(self, request: dict[str, Any]) -> dict[str, Any]:
+        if self.mode == "certification":
+            # Bare decisions, as in todo mode: the conformance suite warns about
+            # response members the specification does not define, and a context
+            # is never needed here.
+            return certification.decide(request)
         if self.mode == "todo":
             # The interop test runner compares batch responses exactly, so todo
             # mode returns bare decisions without a context object.
@@ -279,16 +292,23 @@ class Handler(BaseHTTPRequestHandler):
                 proto = self.headers.get("X-Forwarded-Proto", "http").split(",")[0].strip()
                 base = f"{proto}://{host}"
             suffix = path[len(METADATA):]
-            self._send(200, {
+            doc = {
                 "policy_decision_point": base + suffix,
                 "access_evaluation_endpoint": base + EVALUATION,
                 "access_evaluations_endpoint": base + EVALUATIONS,
-            })
+            }
+            if self.config.mode == "certification":
+                doc.update({
+                    "search_subject_endpoint": base + certification.SEARCH_SUBJECT,
+                    "search_resource_endpoint": base + certification.SEARCH_RESOURCE,
+                    "search_action_endpoint": base + certification.SEARCH_ACTION,
+                })
+            self._send(200, doc)
             return
         if path in ("/healthz", "/"):
             self._send(200, {"status": "ok", "mode": self.config.mode})
             return
-        if path in (EVALUATION, EVALUATIONS):
+        if path in (EVALUATION, EVALUATIONS) or (self.config.mode == "certification" and path in SEARCH):
             self._error(405, "use POST", {"Allow": "POST"})
             return
         self._error(404, "not found")
@@ -327,7 +347,8 @@ class Handler(BaseHTTPRequestHandler):
         if self._rate_limited():
             return
         path = self._path()
-        if path not in (EVALUATION, EVALUATIONS):
+        search_kind = SEARCH.get(path) if self.config.mode == "certification" else None
+        if path not in (EVALUATION, EVALUATIONS) and search_kind is None:
             self.close_connection = True
             self._error(404, "not found")
             return
@@ -377,8 +398,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == EVALUATION:
                 request = protocol.validate_single(body)
                 result = self._decide_single(request)
+            elif path == EVALUATIONS:
+                result = protocol.evaluate_batch(
+                    body, self.config.decide, self._item_error,
+                    strict_items=self.config.mode == "certification")
             else:
-                result = protocol.evaluate_batch(body, self.config.decide, self._item_error)
+                result = certification.search(search_kind, body)
         except protocol.BadRequest as exc:
             self._error(400, str(exc))
             return
@@ -405,7 +430,7 @@ def make_server(config: Config, host: str = "127.0.0.1", port: int = 8080) -> Th
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="authzen_pdp", description="AuthZEN 1.0 PDP backed by predict-then-compile.")
-    parser.add_argument("--mode", choices=["agent", "todo"], default=os.environ.get("AUTHZEN_MODE", "agent"))
+    parser.add_argument("--mode", choices=list(MODES), default=os.environ.get("AUTHZEN_MODE", "agent"))
     parser.add_argument("--policy", default=os.environ.get("PTC_POLICY", "coding-agent-starter"))
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))

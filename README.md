@@ -5,11 +5,13 @@ A small Policy Decision Point (PDP) that speaks the [OpenID AuthZEN Authorizatio
 - POST /access/v1/evaluation for one decision
 - POST /access/v1/evaluations for a batch of decisions
 
-It runs in one of two modes.
+It runs in one of three modes.
 
 **Agent tool-call mode** (the default) checks an AI agent's proposed tool call against a [Predict-then-Compile](https://github.com/sudheervallandas/predict-then-compile) policy. It uses the same rule table and compiler as the predict-then-compile hook for Claude Code, Cursor and Codex, so the same call gets the same answer here as it does there. The response context carries the intervention, the policy id, the rules that fired and the risk record, so a gateway or agent runtime can log why a call was refused.
 
-**Todo interop mode** implements the AuthZEN Todo interop scenario (the shared todo list with Rick, Morty, Summer, Beth and Jerry). It passes the official interop test vectors for drafts 00, 01 and 02, including the three batch requests in draft 02. This is the mode to host if you want the PDP listed on [authzen-interop.net](https://authzen-interop.net).
+**Todo interop mode** implements the AuthZEN Todo interop scenario (the shared todo list with Rick, Morty, Summer, Beth and Jerry). It passes the official interop test vectors for drafts 00, 01 and 02, including the three batch requests in draft 02.
+
+**Certification mode** loads the fixture from the [AuthZEN 1.0 certification scenario](https://openid.github.io/authzen/authorization-api-1_0-certification-scenario.html) (alice and bob, record-1 and record-2, read, write and delete). It answers the evaluation and batch endpoints and the three search endpoints, and its metadata lists the search endpoints. This is the mode to run against the [OpenID Foundation AuthZEN conformance suite](https://openid.net/certification/authzen_testing/).
 
 ## Quick start
 
@@ -112,7 +114,7 @@ If you send an X-Request-ID header, the same value comes back on the response.
 
 If you set AUTHZEN_API_KEY, every evaluation request must send Authorization: Bearer <key>. Without it the PDP answers 401. Leave it unset for the interop tests, which don't send a key by default.
 
-Search endpoints aren't implemented, and the metadata doesn't advertise them.
+In agent and todo mode the search endpoints aren't implemented, and the metadata doesn't advertise them. Certification mode adds them.
 
 ## Todo interop mode
 
@@ -137,6 +139,40 @@ yarn && yarn build
 yarn test http://localhost:8081 authorization-api-1_0-02 console
 ~~~
 
+## Certification mode
+
+~~~bash
+python -m authzen_pdp --mode certification --port 8082
+~~~
+
+The fixture policy gives the nine decisions in section 4.4 of the certification scenario:
+
+| # | Subject | Action | Resource | Decision |
+|---|---|---|---|---|
+| 1 | alice | read | record-1 | true |
+| 2 | alice | write | record-1 | true |
+| 3 | bob | read | record-1 | true |
+| 4 | bob | write | record-1 | false |
+| 5 | alice | write | record-2 (status archived) | false |
+| 6 | bob (role admin) | write | record-2 (status archived) | true |
+| 7 | alice | delete (soft true) | record-1 | true |
+| 8 | alice | delete (soft false) | record-1 | false |
+| 9 | alice | read | record-2 | true |
+
+Anything else is denied. Properties in the request win over the fixture's own values, so bob counts as an admin unless the request gives him another role, and record-2 counts as archived unless the request gives it another status.
+
+Search is available only in this mode:
+
+- POST /access/v1/search/subject
+- POST /access/v1/search/resource
+- POST /access/v1/search/action
+
+Each search returns the fixture entities that the same policy permits, in one response, so a page object in the request is accepted and ignored. An id on the entity being searched for is ignored, and so is an action sent to Action Search. Unknown identifiers and types get an empty results array, not an error. Action Search leaves out delete, because whether a delete is allowed depends on action.properties.soft, which a search request can't carry.
+
+In certification mode a batch evaluation that is still incomplete after the top-level defaults are applied makes the whole request fail with 400, as the conformance suite expects. Todo and agent mode keep their earlier behavior and answer that evaluation with decision false.
+
+To run the conformance suite, start the PDP in certification mode behind HTTPS, then create the AuthZEN test plans at [certification.openid.net](https://www.certification.openid.net) with the PDP identifier set to the public URL. Use the discovery variant and `authzen_support=properties` to cover the property rules, and leave authentication as none unless you set AUTHZEN_API_KEY.
+
 ## Docker
 
 ~~~bash
@@ -159,7 +195,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ~~~
 
-The interop tests look for a checkout of openid/authzen at /workspace/upstream-prep/authzen/interop/authzen-todo-backend (override with AUTHZEN_VECTOR_DIR) and a built copy of the official runner (AUTHZEN_RUNNER_DIR, default /workspace/upstream-prep/authzen-runner). If they aren't there, those tests are skipped and the rest still run.
+The interop tests look for a checkout of openid/authzen (set AUTHZEN_VECTOR_DIR to its interop/authzen-todo-backend folder) and a built copy of the official runner (set AUTHZEN_RUNNER_DIR). If they aren't there, those tests are skipped and the rest still run.
 
 ## License
 

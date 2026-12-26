@@ -119,8 +119,20 @@ def _safe_decide(decider: Decider, req: dict[str, Any]) -> dict[str, Any]:
         }
 
 
-def evaluate_batch(body: dict[str, Any], decider: Decider, item_error: Callable[[Exception], dict[str, Any]]) -> dict[str, Any]:
+def evaluate_batch(body: dict[str, Any], decider: Decider, item_error: Callable[[Exception], dict[str, Any]],
+                   strict_items: bool = False) -> dict[str, Any]:
+    """Evaluate a batch.
+
+    By default an evaluation that is incomplete once the top-level defaults are
+    applied is answered with decision false. With strict_items, used by
+    certification mode, it makes the whole request malformed and raises
+    BadRequest, so the HTTP layer answers 400 (spec sections 7.1.1 and 10.1.1).
+    """
     entries, semantic = expand_batch(body)
+    if strict_items:
+        for entry in entries:
+            if isinstance(entry, ItemError):
+                raise BadRequest(str(entry))
     if (body.get("evaluations") in (None, [])):
         return _safe_decide(decider, entries[0])  # type: ignore[arg-type]
 

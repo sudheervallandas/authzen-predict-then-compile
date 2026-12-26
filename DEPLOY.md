@@ -1,8 +1,8 @@
 # Hosting a public demo
 
-This puts the PDP on a public HTTPS URL, which is what the OpenID AuthZEN interop listing needs. The host terminates HTTPS for you. Pick one of the two options below. Either takes a couple of minutes of clicking or typing, plus the build.
+This puts the PDP on a public HTTPS URL, which is what the OpenID Foundation AuthZEN conformance suite calls. The AuthZEN working group no longer maintains the Todo interop listing and points implementers to that suite instead. The host terminates HTTPS for you. Pick one of the two options below. Either takes a couple of minutes of clicking or typing, plus the build.
 
-Both configs run the PDP in **todo mode**, because that is the mode the interop tests check. Both also turn on the public demo limits: request bodies over 64 KiB get 413, and one client IP gets at most 300 requests a minute before it gets 429 with `Retry-After`. `GET /healthz` is never rate limited, so the host's health checks keep working.
+Both configs run the PDP in **todo mode**, because that is the mode the Todo interop tests check. For the conformance suite, set `AUTHZEN_MODE=certification` instead; see [Certification mode](#certification-mode) below. Both also turn on the public demo limits: request bodies over 64 KiB get 413, and one client IP gets at most 300 requests a minute before it gets 429 with `Retry-After`. `GET /healthz` is never rate limited, so the host's health checks keep working.
 
 The image runs as a non-root user, listens on `PORT`, and has no secrets baked in. Leave `AUTHZEN_API_KEY` unset for the interop tests, since the runner doesn't send a key by default.
 
@@ -70,3 +70,16 @@ Draft 02 has 43 checks: 40 single evaluations and 3 batch evaluations. The markd
 CORS isn't needed for the interop listing. The official runner and the Todo backend call the PDP from a server, not from a browser. `AUTHZEN_CORS_ORIGINS` is there for browser tools: set it to `*` or to a comma-separated list of origins such as `https://authzen-interop.net`. With it unset, the PDP sends no CORS headers.
 
 The rate limit is kept in memory on one instance. It resets when the instance restarts, and it isn't shared across instances.
+
+## Certification mode
+
+The OpenID Foundation conformance suite tests a PDP against the certification fixture, not the Todo scenario. To run it against this deployment:
+
+1. Set `AUTHZEN_MODE=certification` on the service and redeploy. `GET /healthz` then returns `{"status": "ok", "mode": "certification"}`, and `/.well-known/authzen-configuration` also lists the three search endpoints.
+2. Set `AUTHZEN_PUBLIC_URL` to the public https URL, so `policy_decision_point` in the metadata matches the PDP identifier you enter in the suite.
+3. Leave `AUTHZEN_API_KEY` unset, and pick the `none` authentication variant.
+4. At [certification.openid.net](https://www.certification.openid.net), create these plans: `authzen-pdp-evaluation-test-plan`, `authzen-pdp-evaluations-test-plan`, `authzen-pdp-subject-search-test-plan`, `authzen-pdp-resource-search-test-plan`, `authzen-pdp-action-search-test-plan` and `authzen-pdp-discovery-test-plan`. Choose the discovery metadata variant and `authzen_support=properties`.
+
+Running the suite is free. Publishing results for certification is a separate step with its own fee.
+
+Switch `AUTHZEN_MODE` back to `todo` afterwards if you want the Todo interop checks to pass on the same URL. Search endpoints answer 404 in todo and agent mode, as before.
