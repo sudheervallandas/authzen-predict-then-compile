@@ -146,6 +146,12 @@ docker run --rm -p 8080:8080 -e AUTHZEN_MODE=todo -e AUTHZEN_PUBLIC_URL=https://
 
 The image runs as a non-root user and reads PORT, which most free or low-cost container hosts set for you. Put it behind the host's HTTPS, since the spec requires TLS between the PEP and the PDP.
 
+## Hosting a public demo
+
+`DEPLOY.md` has the steps to put the PDP on a public HTTPS URL with Render or Fly.io, and how to run the official interop runner against it. The Docker image runs as a non-root user on a pinned base image.
+
+For a public demo you can set `AUTHZEN_MAX_BODY_BYTES` (default 1 MiB), `AUTHZEN_RATE_LIMIT` with `AUTHZEN_RATE_WINDOW` (off by default; over the limit the PDP answers 429 with `Retry-After`), `AUTHZEN_TRUST_PROXY=1` when the host's proxy sits in front, and `AUTHZEN_CORS_ORIGINS` if browser pages need to call the PDP. `/healthz` is never rate limited.
+
 ## Tests
 
 ~~~bash
